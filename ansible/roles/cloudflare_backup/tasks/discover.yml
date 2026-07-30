@@ -1,0 +1,90 @@
+---
+- name: Fetch accounts accessible to the token
+  ansible.builtin.include_tasks: fetch_paginated.yml
+  vars:
+    cf_fetch_url: "{{ cloudflare_api_base }}/accounts"
+    cf_fetch_query: {}
+    cf_fetch_required: true
+    cf_fetch_label: accounts
+
+- name: Normalize discovered accounts
+  ansible.builtin.set_fact:
+    cf_accounts_all: "{{ cf_fetch_result | default([]) }}"
+
+- name: Filter to requested account when CLOUDFLARE_ACCOUNT_ID is set
+  ansible.builtin.set_fact:
+    cf_accounts: >-
+      {{
+        cf_accounts_all
+        | selectattr('id', 'equalto', cloudflare_account_id)
+        | list
+        if (cloudflare_account_id | length > 0)
+        else cf_accounts_all
+      }}
+
+- name: Fail when requested account is not visible to the token
+  ansible.builtin.assert:
+    that:
+      - cf_accounts | length > 0
+    fail_msg: >-
+      No Cloudflare accounts discovered for this token
+      {{ '(filter: ' ~ cloudflare_account_id ~ ')' if cloudflare_account_id | length > 0 else '' }}.
+
+- name: Fetch zones accessible to the token
+  ansible.builtin.include_tasks: fetch_paginated.yml
+  vars:
+    cf_fetch_url: "{{ cloudflare_api_base }}/zones"
+    cf_fetch_query: >-
+      {{
+        {'account.id': cloudflare_account_id}
+        if (cloudflare_account_id | length > 0)
+        else {}
+      }}
+    cf_fetch_required: true
+    cf_fetch_label: zones
+
+- name: Normalize discovered zones
+  ansible.builtin.set_fact:
+    cf_zones_all: "{{ cf_fetch_result | default([]) }}"
+
+- name: Parse optional zone ID allow-list
+  ansible.builtin.set_fact:
+    cf_zone_id_filter: >-
+      {{
+        (cloudflare_zone_ids | string).split(',')
+        | map('trim')
+        | select('ne', '')
+        | list
+      }}
+
+- name: Filter zones when CLOUDFLARE_ZONE_IDS is set
+  ansible.builtin.set_fact:
+    cf_zones: >-
+      {{
+        cf_zones_all
+        | selectattr('id', 'in', cf_zone_id_filter)
+        | list
+        if (cf_zone_id_filter | length > 0)
+        else cf_zones_all
+      }}
+
+- name: Fail when no zones match the filter
+  ansible.builtin.assert:
+    that:
+      - cf_zones | length > 0
+    fail_msg: >-
+      No Cloudflare zones discovered for this token/filter.
+      Grant Zone Read (and related read permissions) or unset CLOUDFLARE_ZONE_IDS.
+
+- name: Persist discovery snapshot
+  ansible.builtin.copy:
+    dest: "{{ cf_backup_dir }}/meta/discovery.json"
+    mode: "0640"
+    content: "{{ {
+        'run_id': cloudflare_backup_run_id,
+        'captured_at': cloudflare_backup_run_id,
+        'accounts': cf_accounts | map(attribute='id') | list,
+        'zones': cf_zones | map(attribute='name') | list,
+        'account_count': cf_accounts | length,
+        'zone_count': cf_zones | length
+      } | to_nice_json }}"

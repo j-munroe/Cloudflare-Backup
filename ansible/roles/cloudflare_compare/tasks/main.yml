@@ -1,0 +1,74 @@
+---
+- name: Resolve compare inputs
+  ansible.builtin.set_fact:
+    cf_baseline_dir: "{{ cloudflare_backup_root }}/{{ cloudflare_compare_baseline }}"
+    cf_candidate_dir: "{{ cloudflare_backup_root }}/{{ cloudflare_compare_candidate }}"
+
+- name: Require candidate backup run id
+  ansible.builtin.assert:
+    that:
+      - cloudflare_compare_candidate is string
+      - cloudflare_compare_candidate | length > 0
+    fail_msg: >-
+      Set CF_COMPARE_CANDIDATE (or -e cloudflare_compare_candidate=RUN_ID) to the newer backup run.
+      Optionally set CF_COMPARE_BASELINE (default: latest).
+
+- name: Ensure both backup directories exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ cf_baseline_dir }}"
+    - "{{ cf_candidate_dir }}"
+  register: cf_compare_dirs
+
+- name: Fail when a compare directory is missing
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isdir
+    fail_msg: "Backup directory not found: {{ item.item }}"
+  loop: "{{ cf_compare_dirs.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Create compare report directory
+  ansible.builtin.file:
+    path: "{{ cloudflare_backup_root }}/_reports"
+    state: directory
+    mode: "0750"
+
+- name: Set compare report path
+  ansible.builtin.set_fact:
+    cf_compare_report: >-
+      {{
+        cloudflare_compare_output
+        if (cloudflare_compare_output | length > 0)
+        else (
+          cloudflare_backup_root
+          ~ '/_reports/compare_'
+          ~ (cloudflare_compare_baseline | regex_replace('/', '_'))
+          ~ '_vs_'
+          ~ (cloudflare_compare_candidate | regex_replace('/', '_'))
+          ~ '.json'
+        )
+      }}
+
+- name: Run deep JSON directory comparison
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ role_path }}/files/compare_backups.py"
+      - "--baseline"
+      - "{{ cf_baseline_dir }}"
+      - "--candidate"
+      - "{{ cf_candidate_dir }}"
+      - "--output"
+      - "{{ cf_compare_report }}"
+      - "--ignore"
+      - "{{ cloudflare_compare_ignore_globs | join(',') }}"
+  register: cf_compare_cmd
+  changed_when: false
+
+- name: Show compare summary
+  ansible.builtin.debug:
+    msg: "{{ cf_compare_cmd.stdout }}"

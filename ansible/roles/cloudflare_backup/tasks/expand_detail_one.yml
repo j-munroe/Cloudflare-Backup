@@ -1,0 +1,27 @@
+---
+- name: Fetch detail object {{ cf_detail_item.id }}
+  ansible.builtin.include_tasks: fetch_paginated.yml
+  vars:
+    cf_fetch_url: "{{ cf_detail_base }}{{ cf_detail_path_template | replace('{id}', cf_detail_item.id) }}"
+    cf_fetch_query: {}
+    cf_fetch_required: false
+    cf_fetch_label: "{{ cf_detail_scope }}/{{ cf_detail_item.id }}"
+    cf_fetch_kind: object
+
+- name: Write detail artifact
+  when: cf_fetch_ok | bool
+  block:
+    - name: Persist detail JSON
+      ansible.builtin.copy:
+        dest: "{{ cf_detail_outdir }}/{{ cf_detail_item.id }}.json"
+        mode: "0640"
+        content: "{{ cf_fetch_result | to_nice_json }}"
+
+    - name: Track detail artifact
+      ansible.builtin.set_fact:
+        cf_backup_artifacts: "{{ cf_backup_artifacts + [{
+            'scope': cf_detail_scope,
+            'name': cf_detail_item.id,
+            'path': (cf_detail_outdir | replace(cf_backup_dir ~ '/', '')) ~ '/' ~ cf_detail_item.id ~ '.json',
+            'kind': 'object'
+          }] }}"

@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: cloudflare_compare
+  author: Cloudflare-Backup
+  description: Diff two Cloudflare backup runs for audit comparisons.
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

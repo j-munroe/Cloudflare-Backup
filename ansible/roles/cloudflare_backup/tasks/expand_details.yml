@@ -1,0 +1,14 @@
+---
+- name: Create detail output directory
+  ansible.builtin.file:
+    path: "{{ cf_detail_outdir }}"
+    state: directory
+    mode: "0750"
+
+- name: Expand each detail item
+  ansible.builtin.include_tasks: expand_detail_one.yml
+  vars:
+    cf_detail_item: "{{ item }}"
+  loop: "{{ cf_detail_items }}"
+  loop_control:
+    label: "{{ item.id | default(item.name | default('item')) }}"

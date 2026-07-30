@@ -1,0 +1,24 @@
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# Python / Ansible noise
+__pycache__/
+*.pyc
+.venv/
+.ansible/
+*.retry
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Backup artifacts (keep directory via .gitkeep)
+backups/*
+!backups/.gitkeep
+!backups/_reports/.gitkeep
+backups/_reports/*
+!backups/_reports/.gitkeep

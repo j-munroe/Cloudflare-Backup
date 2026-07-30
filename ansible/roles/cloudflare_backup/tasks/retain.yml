@@ -1,0 +1,26 @@
+---
+- name: List existing backup run directories
+  ansible.builtin.find:
+    paths: "{{ cloudflare_backup_root }}"
+    file_type: directory
+    recurse: false
+    patterns: "20*"
+  register: cf_existing_backups
+
+- name: Determine backup runs to prune
+  ansible.builtin.set_fact:
+    cf_backups_sorted: "{{ cf_existing_backups.files | sort(attribute='path', reverse=true) | map(attribute='path') | list }}"
+    cf_backups_to_prune: >-
+      {{
+        (cf_existing_backups.files | sort(attribute='path', reverse=true) | map(attribute='path') | list)
+        [cloudflare_backup_retain | int:]
+      }}
+
+- name: Remove expired backup runs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ cf_backups_to_prune }}"
+  loop_control:
+    label: "{{ item | basename }}"
+  when: cf_backups_to_prune | length > 0

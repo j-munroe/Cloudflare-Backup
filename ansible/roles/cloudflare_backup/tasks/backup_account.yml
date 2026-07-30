@@ -1,0 +1,28 @@
+---
+- name: Prepare account backup directory
+  ansible.builtin.file:
+    path: "{{ cf_backup_dir }}/accounts/{{ cf_account.id }}"
+    state: directory
+    mode: "0750"
+
+- name: Backup account endpoint
+  ansible.builtin.include_tasks: backup_endpoint.yml
+  vars:
+    cf_endpoint: "{{ item }}"
+    cf_endpoint_base: "{{ cloudflare_api_base }}/accounts/{{ cf_account.id }}"
+    cf_endpoint_outdir: "{{ cf_backup_dir }}/accounts/{{ cf_account.id }}"
+    cf_endpoint_scope: "account:{{ cf_account.id }}"
+  loop: "{{ cloudflare_account_endpoints }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Write account summary
+  ansible.builtin.copy:
+    dest: "{{ cf_backup_dir }}/accounts/{{ cf_account.id }}/_account_meta.json"
+    mode: "0640"
+    content: "{{ {
+        'id': cf_account.id,
+        'name': cf_account.name | default(''),
+        'type': cf_account.type | default(''),
+        'created_on': cf_account.created_on | default('')
+      } | to_nice_json }}"

@@ -1,0 +1,36 @@
+---
+- name: Derive safe zone directory name
+  ansible.builtin.set_fact:
+    cf_zone_dirname: "{{ cf_zone.name | regex_replace('[^A-Za-z0-9._-]', '_') }}__{{ cf_zone.id }}"
+
+- name: Prepare zone backup directory
+  ansible.builtin.file:
+    path: "{{ cf_backup_dir }}/zones/{{ cf_zone_dirname }}"
+    state: directory
+    mode: "0750"
+
+- name: Backup zone endpoint
+  ansible.builtin.include_tasks: backup_endpoint.yml
+  vars:
+    cf_endpoint: "{{ item }}"
+    cf_endpoint_base: "{{ cloudflare_api_base }}/zones/{{ cf_zone.id }}"
+    cf_endpoint_outdir: "{{ cf_backup_dir }}/zones/{{ cf_zone_dirname }}"
+    cf_endpoint_scope: "zone:{{ cf_zone.name }}"
+  loop: "{{ cloudflare_zone_endpoints }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Write zone summary
+  ansible.builtin.copy:
+    dest: "{{ cf_backup_dir }}/zones/{{ cf_zone_dirname }}/_zone_meta.json"
+    mode: "0640"
+    content: "{{ {
+        'id': cf_zone.id,
+        'name': cf_zone.name,
+        'status': cf_zone.status | default(''),
+        'paused': cf_zone.paused | default(false),
+        'type': cf_zone.type | default(''),
+        'account': cf_zone.account | default({}),
+        'name_servers': cf_zone.name_servers | default([]),
+        'plan': cf_zone.plan | default({})
+      } | to_nice_json }}"

@@ -1,0 +1,58 @@
+---
+# Expects: cf_endpoint, cf_endpoint_base, cf_endpoint_outdir, cf_endpoint_scope
+
+- name: Fetch endpoint {{ cf_endpoint.name }}
+  ansible.builtin.include_tasks: fetch_paginated.yml
+  vars:
+    cf_fetch_url: "{{ cf_endpoint_base }}{{ cf_endpoint.path }}"
+    cf_fetch_query: {}
+    cf_fetch_required: "{{ cf_endpoint.required | default(false) }}"
+    cf_fetch_label: "{{ cf_endpoint_scope }}/{{ cf_endpoint.name }}"
+    cf_fetch_kind: "{{ cf_endpoint.kind | default('list') }}"
+
+- name: Persist endpoint artifact when fetch succeeded
+  when: cf_fetch_ok | bool
+  block:
+    - name: Write raw_text artifact
+      when: (cf_endpoint.kind | default('list')) == 'raw_text'
+      ansible.builtin.copy:
+        dest: "{{ cf_endpoint_outdir }}/{{ cf_endpoint.filename | default(cf_endpoint.name ~ '.txt') }}"
+        mode: "0640"
+        content: "{{ cf_fetch_result }}"
+
+    - name: Write JSON artifact
+      when: (cf_endpoint.kind | default('list')) != 'raw_text'
+      ansible.builtin.copy:
+        dest: "{{ cf_endpoint_outdir }}/{{ cf_endpoint.name }}.json"
+        mode: "0640"
+        content: "{{ cf_fetch_result | to_nice_json }}"
+
+    - name: Track artifact path
+      ansible.builtin.set_fact:
+        cf_backup_artifacts: "{{ cf_backup_artifacts + [{
+            'scope': cf_endpoint_scope,
+            'name': cf_endpoint.name,
+            'path': (
+              (cf_endpoint_outdir | replace(cf_backup_dir ~ '/', ''))
+              ~ '/' ~
+              (
+                (cf_endpoint.filename | default(cf_endpoint.name ~ '.txt'))
+                if ((cf_endpoint.kind | default('list')) == 'raw_text')
+                else (cf_endpoint.name ~ '.json')
+              )
+            ),
+            'kind': cf_endpoint.kind | default('list')
+          }] }}"
+
+    - name: Expand ruleset / nested detail objects when requested
+      when:
+        - (cf_endpoint.expand_detail | default(false)) | bool
+        - (cf_fetch_result | type_debug == 'list')
+        - (cf_fetch_result | length) > 0
+      ansible.builtin.include_tasks: expand_details.yml
+      vars:
+        cf_detail_items: "{{ cf_fetch_result }}"
+        cf_detail_path_template: "{{ cf_endpoint.detail_path }}"
+        cf_detail_outdir: "{{ cf_endpoint_outdir }}/{{ cf_endpoint.name }}_detail"
+        cf_detail_scope: "{{ cf_endpoint_scope }}/{{ cf_endpoint.name }}"
+        cf_detail_base: "{{ cf_endpoint_base }}"

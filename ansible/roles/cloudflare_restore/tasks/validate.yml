@@ -1,0 +1,38 @@
+---
+- name: Require API token
+  ansible.builtin.assert:
+    that:
+      - cloudflare_api_token is string
+      - cloudflare_api_token | length > 0
+    fail_msg: Set CLOUDFLARE_API_TOKEN with write permissions for restore targets.
+
+- name: Require zone name
+  ansible.builtin.assert:
+    that:
+      - cloudflare_restore_zone_name is string
+      - cloudflare_restore_zone_name | length > 0
+    fail_msg: Set CF_RESTORE_ZONE (or -e cloudflare_restore_zone_name=example.com).
+
+- name: Require explicit confirmation unless dry-run
+  ansible.builtin.assert:
+    that:
+      - (cloudflare_restore_dry_run | bool) or (cloudflare_restore_confirm | string | lower in ['yes', 'true', '1'])
+    fail_msg: >-
+      Refusing to mutate Cloudflare. Re-run with
+      -e cloudflare_restore_dry_run=false -e cloudflare_restore_confirm=yes
+      (or CF_RESTORE_CONFIRM=yes) after reviewing the dry-run plan.
+
+- name: Resolve restore backup directory
+  ansible.builtin.set_fact:
+    cf_restore_dir: "{{ cloudflare_backup_root }}/{{ cloudflare_restore_run }}"
+
+- name: Ensure restore backup exists
+  ansible.builtin.stat:
+    path: "{{ cf_restore_dir }}/MANIFEST.json"
+  register: cf_restore_manifest_stat
+
+- name: Fail when backup run is missing
+  ansible.builtin.assert:
+    that:
+      - cf_restore_manifest_stat.stat.exists
+    fail_msg: "Backup run not found: {{ cf_restore_dir }}"

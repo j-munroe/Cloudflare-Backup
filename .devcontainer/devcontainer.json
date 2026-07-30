@@ -1,0 +1,43 @@
+{
+  "name": "Cloudflare Backup (Ansible)",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/workspaces/Cloudflare-Backup",
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "installZsh": true,
+      "configureZshAsDefaultShell": true,
+      "upgradePackages": false
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "redhat.ansible",
+        "ms-azuretools.vscode-docker",
+        "tamasfe.even-better-toml"
+      ],
+      "settings": {
+        "ansible.python.interpreterPath": "/opt/ansible/bin/python",
+        "files.associations": {
+          "**/playbooks/*.yml": "ansible",
+          "**/roles/**/*.yml": "ansible"
+        }
+      }
+    }
+  },
+  "containerEnv": {
+    "ANSIBLE_CONFIG": "/workspaces/Cloudflare-Backup/ansible/ansible.cfg",
+    "PATH": "/opt/ansible/bin:${containerEnv:PATH}"
+  },
+  "remoteEnv": {
+    "CLOUDFLARE_API_TOKEN": "${localEnv:CLOUDFLARE_API_TOKEN}",
+    "CLOUDFLARE_ACCOUNT_ID": "${localEnv:CLOUDFLARE_ACCOUNT_ID}",
+    "CLOUDFLARE_ZONE_IDS": "${localEnv:CLOUDFLARE_ZONE_IDS}"
+  },
+  "forwardPorts": [],
+  "postCreateCommand": "bash scripts/devcontainer-setup.sh",
+  "postStartCommand": "echo 'Cloudflare backup environment ready. Run: make backup'"
+}

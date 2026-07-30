@@ -1,0 +1,6 @@
+---
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ lookup('env', 'VIRTUAL_ENV') | default('', true) | ternary(lookup('env', 'VIRTUAL_ENV') ~ '/bin/python', '/usr/bin/python3') }}"

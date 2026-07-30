@@ -1,0 +1,58 @@
+---
+- name: Load zone settings backup
+  ansible.builtin.slurp:
+    src: "{{ cf_zone_backup_dir }}/settings.json"
+  register: cf_settings_slurp
+
+- name: Parse zone settings
+  ansible.builtin.set_fact:
+    cf_settings: "{{ cf_settings_slurp.content | b64decode | from_json }}"
+
+- name: Filter to editable settings
+  ansible.builtin.set_fact:
+    cf_settings_plan: >-
+      {{
+        cf_settings
+        | selectattr('editable', 'defined')
+        | selectattr('editable')
+        | list
+      }}
+
+- name: Show settings restore plan size
+  ansible.builtin.debug:
+    msg: "Zone settings restore plan contains {{ cf_settings_plan | length }} editable settings (dry_run={{ cloudflare_restore_dry_run }})."
+
+- name: Patch each editable setting
+  when: not (cloudflare_restore_dry_run | bool)
+  ansible.builtin.uri:
+    url: "{{ cloudflare_api_base }}/zones/{{ cf_restore_zone_id }}/settings/{{ item.id }}"
+    method: PATCH
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+      Content-Type: application/json
+    body_format: json
+    body:
+      value: "{{ item.value }}"
+    status_code: [200]
+    return_content: true
+  loop: "{{ cf_settings_plan }}"
+  loop_control:
+    label: "{{ item.id }}"
+  failed_when: false
+  register: cf_settings_patch
+  no_log: true
+
+- name: Collect settings patch failures
+  when:
+    - not (cloudflare_restore_dry_run | bool)
+    - cf_settings_patch is defined
+  ansible.builtin.debug:
+    msg: >-
+      Settings patch soft-failures:
+      {{
+        cf_settings_patch.results
+        | selectattr('status', 'defined')
+        | rejectattr('status', 'equalto', 200)
+        | map(attribute='item.id')
+        | list
+      }}

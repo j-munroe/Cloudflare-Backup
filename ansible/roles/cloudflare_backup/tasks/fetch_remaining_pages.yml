@@ -1,0 +1,59 @@
+---
+- name: Fetch remaining pages for list endpoint
+  ansible.builtin.uri:
+    url: >-
+      {{
+        cf_fetch_url
+        ~ '?' ~
+        (
+          (cf_fetch_query | default({}))
+          | combine({'page': item, 'per_page': cloudflare_api_page_size})
+        ).dictsort
+        | map('join', '=')
+        | join('&')
+      }}
+    method: GET
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+      Accept: application/json
+    return_content: true
+    status_code: [200, 429]
+    timeout: 90
+  loop: "{{ range(2, (cf_fetch_pages | int) + 1) | list }}"
+  loop_control:
+    label: "page {{ item }}/{{ cf_fetch_pages }}"
+  register: cf_extra_pages
+  until: cf_extra_pages.status != 429
+  retries: "{{ cloudflare_api_retries | int }}"
+  delay: 2
+  failed_when: false
+  no_log: true
+
+- name: Merge extra page results
+  ansible.builtin.set_fact:
+    cf_fetch_items: >-
+      {{
+        cf_fetch_items
+        + (
+          cf_extra_pages.results
+          | selectattr('status', 'equalto', 200)
+          | map(attribute='json')
+          | map(attribute='result')
+          | select('defined')
+          | list
+          | sum(start=[])
+        )
+      }}
+
+- name: Record pagination soft failures
+  ansible.builtin.set_fact:
+    cf_backup_errors: "{{ cf_backup_errors + [{
+        'label': cf_fetch_label ~ ' page ' ~ (item.item | string),
+        'url': item.url | default(''),
+        'status': item.status | default(0) | int,
+        'error': 'pagination page failed'
+      }] }}"
+  loop: "{{ cf_extra_pages.results | default([]) | selectattr('status', 'ne', 200) | list }}"
+  loop_control:
+    label: "page error {{ item.item | default('?') }}"
+  when: cf_extra_pages.results is defined

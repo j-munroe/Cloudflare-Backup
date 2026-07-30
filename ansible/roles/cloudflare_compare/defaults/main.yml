@@ -1,0 +1,13 @@
+---
+cloudflare_backup_root: "{{ playbook_dir }}/../../backups"
+# baseline = older / expected; candidate = newer / observed
+cloudflare_compare_baseline: "{{ lookup('env', 'CF_COMPARE_BASELINE') | default('latest', true) }}"
+cloudflare_compare_candidate: "{{ lookup('env', 'CF_COMPARE_CANDIDATE') | default('', true) }}"
+cloudflare_compare_output: ""
+# Optional glob-like path substrings to ignore (e.g. meta timestamps)
+cloudflare_compare_ignore_globs:
+  - "**/MANIFEST.json"
+  - "**/SHA256SUMS"
+  - "**/meta/errors.json"
+  - "**/_zone_meta.json"
+  - "**/_account_meta.json"
