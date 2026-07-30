@@ -1,0 +1,13 @@
+---
+# Snapshot Cloudflare account + zone configuration for audit / DR.
+#
+# Usage:
+#   export CLOUDFLARE_API_TOKEN=...
+#   ansible-playbook playbooks/backup.yml
+#   ansible-playbook playbooks/backup.yml -e cloudflare_account_id=ACCOUNT_ID
+
+- name: Backup Cloudflare configuration
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: cloudflare_backup

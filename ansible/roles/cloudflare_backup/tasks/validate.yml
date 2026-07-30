@@ -1,0 +1,46 @@
+---
+- name: Require CLOUDFLARE_API_TOKEN
+  ansible.builtin.assert:
+    that:
+      - cloudflare_api_token is string
+      - cloudflare_api_token | length > 0
+    fail_msg: >-
+      Set CLOUDFLARE_API_TOKEN (API Token with read access to Account/Zone resources).
+      See docs/API_TOKEN.md.
+
+- name: Verify token against Cloudflare API (verify endpoint)
+  ansible.builtin.uri:
+    url: "{{ cloudflare_api_base }}/user/tokens/verify"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+      Content-Type: application/json
+    status_code: [200]
+    return_content: true
+  register: cf_token_verify
+  no_log: true
+
+- name: Confirm token is active
+  ansible.builtin.assert:
+    that:
+      - (cf_token_verify.json.success | default(false)) | bool
+      - cf_token_verify.json.result.status == 'active'
+    fail_msg: "Cloudflare API token verify failed or token is not active."
+
+- name: Set backup run directory
+  ansible.builtin.set_fact:
+    cf_backup_dir: "{{ cloudflare_backup_root }}/{{ cloudflare_backup_run_id }}"
+    cf_backup_errors: []
+    cf_backup_artifacts: []
+
+- name: Create backup root directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - "{{ cloudflare_backup_root }}"
+    - "{{ cf_backup_dir }}"
+    - "{{ cf_backup_dir }}/accounts"
+    - "{{ cf_backup_dir }}/zones"
+    - "{{ cf_backup_dir }}/meta"

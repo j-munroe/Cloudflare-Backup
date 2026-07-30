@@ -1,0 +1,21 @@
+---
+cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
+cloudflare_api_base: "https://api.cloudflare.com/client/v4"
+cloudflare_backup_root: "{{ playbook_dir }}/../../backups"
+
+# Backup run to restore from (directory name under backups/, or "latest")
+cloudflare_restore_run: "{{ lookup('env', 'CF_RESTORE_RUN') | default('latest', true) }}"
+
+# Zone name to restore (must match a zone directory prefix in the backup)
+cloudflare_restore_zone_name: "{{ lookup('env', 'CF_RESTORE_ZONE') | default('', true) }}"
+
+# Safety: require explicit confirmation
+cloudflare_restore_confirm: "{{ lookup('env', 'CF_RESTORE_CONFIRM') | default('no', true) }}"
+
+# Supported resource sets for automated restore (expand carefully).
+# dns_records — upsert DNS records from backup JSON
+# zone_settings — PATCH editable settings from backup
+cloudflare_restore_resources:
+  - dns_records
+
+cloudflare_restore_dry_run: true

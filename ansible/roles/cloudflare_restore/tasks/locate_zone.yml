@@ -1,0 +1,30 @@
+---
+- name: Find matching zone directory in backup
+  ansible.builtin.find:
+    paths: "{{ cf_restore_dir }}/zones"
+    file_type: directory
+    recurse: false
+    patterns: "{{ cloudflare_restore_zone_name }}__*"
+  register: cf_zone_dirs
+
+- name: Require exactly one matching zone directory
+  ansible.builtin.assert:
+    that:
+      - cf_zone_dirs.files | length == 1
+    fail_msg: >-
+      Expected one zone directory matching {{ cloudflare_restore_zone_name }}__*
+      under {{ cf_restore_dir }}/zones (found {{ cf_zone_dirs.files | length }}).
+
+- name: Set zone artifact directory
+  ansible.builtin.set_fact:
+    cf_zone_backup_dir: "{{ cf_zone_dirs.files[0].path }}"
+
+- name: Load zone metadata from backup
+  ansible.builtin.slurp:
+    src: "{{ cf_zone_backup_dir }}/_zone_meta.json"
+  register: cf_zone_meta_slurp
+
+- name: Parse zone metadata
+  ansible.builtin.set_fact:
+    cf_zone_meta: "{{ cf_zone_meta_slurp.content | b64decode | from_json }}"
+    cf_restore_zone_id: "{{ (cf_zone_meta_slurp.content | b64decode | from_json).id }}"

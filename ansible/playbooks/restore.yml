@@ -1,0 +1,22 @@
+---
+# Guided restore from a backup run (dry-run by default).
+#
+# Usage (plan only):
+#   export CLOUDFLARE_API_TOKEN=...
+#   export CF_RESTORE_ZONE=example.com
+#   export CF_RESTORE_RUN=latest
+#   ansible-playbook playbooks/restore.yml
+#
+# Usage (apply DNS + settings):
+#   ansible-playbook playbooks/restore.yml \
+#     -e cloudflare_restore_zone_name=example.com \
+#     -e cloudflare_restore_run=20260729T120000Z \
+#     -e cloudflare_restore_resources='["dns_records","zone_settings"]' \
+#     -e cloudflare_restore_dry_run=false \
+#     -e cloudflare_restore_confirm=yes
+
+- name: Restore Cloudflare configuration from backup
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: cloudflare_restore

@@ -1,0 +1,21 @@
+---
+- name: Validate restore preconditions
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Locate zone backup artifacts
+  ansible.builtin.include_tasks: locate_zone.yml
+
+- name: Restore DNS records
+  ansible.builtin.include_tasks: restore_dns.yml
+  when: "'dns_records' in cloudflare_restore_resources"
+
+- name: Restore zone settings
+  ansible.builtin.include_tasks: restore_settings.yml
+  when: "'zone_settings' in cloudflare_restore_resources"
+
+- name: Restore summary
+  ansible.builtin.debug:
+    msg: >-
+      Restore finished for zone {{ cloudflare_restore_zone_name }}
+      from {{ cf_restore_dir }} (dry_run={{ cloudflare_restore_dry_run }}).
+      Review Cloudflare dashboard / API and re-run backup for verification.

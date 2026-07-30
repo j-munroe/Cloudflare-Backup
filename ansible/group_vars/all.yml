@@ -1,0 +1,18 @@
+---
+# Credentials: prefer API token (least privilege). Global API key is unsupported by design.
+cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
+cloudflare_api_base: "https://api.cloudflare.com/client/v4"
+
+# Optional scoping. Empty = discover all accounts/zones the token can see.
+cloudflare_account_id: "{{ lookup('env', 'CLOUDFLARE_ACCOUNT_ID') | default('', true) }}"
+cloudflare_zone_ids: "{{ lookup('env', 'CLOUDFLARE_ZONE_IDS') | default('', true) }}"
+
+# Backup destination (repo-relative unless absolute).
+cloudflare_backup_root: "{{ playbook_dir }}/../../backups"
+cloudflare_backup_retain: 30
+
+# Pagination / resilience
+cloudflare_api_page_size: 50
+cloudflare_api_retries: 5
+cloudflare_api_delay: 0.2
+cloudflare_fail_on_optional_error: false

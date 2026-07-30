@@ -1,0 +1,37 @@
+---
+- name: Render backup manifest
+  ansible.builtin.template:
+    src: manifest.json.j2
+    dest: "{{ cf_backup_dir }}/MANIFEST.json"
+    mode: "0640"
+
+- name: Write error log (always present for tooling)
+  ansible.builtin.copy:
+    dest: "{{ cf_backup_dir }}/meta/errors.json"
+    mode: "0640"
+    content: "{{ cf_backup_errors | to_nice_json }}"
+
+- name: Generate SHA256 checksums for backup artifacts
+  ansible.builtin.shell: |
+    set -euo pipefail
+    cd "{{ cf_backup_dir }}"
+    find . -type f ! -name 'SHA256SUMS' ! -name 'MANIFEST.json' -print0 \
+      | sort -z \
+      | xargs -0 sha256sum > SHA256SUMS
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Publish latest symlink
+  ansible.builtin.file:
+    src: "{{ cloudflare_backup_run_id }}"
+    dest: "{{ cloudflare_backup_root }}/latest"
+    state: link
+    force: true
+
+- name: Summarize backup run
+  ansible.builtin.debug:
+    msg: >-
+      Backup complete: {{ cf_backup_dir }}
+      (accounts={{ cf_accounts | length }}, zones={{ cf_zones | length }},
+      artifacts={{ cf_backup_artifacts | length }}, soft_errors={{ cf_backup_errors | length }})

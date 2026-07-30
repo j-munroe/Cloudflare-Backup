@@ -1,0 +1,157 @@
+---
+# Expects:
+#   cf_fetch_url      - absolute URL without page query
+#   cf_fetch_query    - optional dict of extra query params
+#   cf_fetch_required - bool; fail hard when true and request errors
+#   cf_fetch_label    - human label for logs/errors
+#   cf_fetch_kind     - list | object | raw | raw_text (default: list)
+#
+# Sets:
+#   cf_fetch_result / cf_fetch_ok / cf_fetch_status / cf_fetch_error
+
+- name: Initialize pagination state
+  ansible.builtin.set_fact:
+    cf_fetch_page: 1
+    cf_fetch_pages: 1
+    cf_fetch_items: []
+    cf_fetch_ok: true
+    cf_fetch_status: 0
+    cf_fetch_error: ""
+    cf_fetch_kind: "{{ cf_fetch_kind | default('list') }}"
+
+- name: Build request URL with query parameters
+  ansible.builtin.set_fact:
+    cf_request_query: >-
+      {{
+        (cf_fetch_query | default({}))
+        | combine(
+            {
+              'page': cf_fetch_page,
+              'per_page': cloudflare_api_page_size
+            }
+            if (cf_fetch_kind | default('list')) == 'list'
+            else {}
+          )
+      }}
+    cf_request_url: >-
+      {{
+        cf_fetch_url
+        ~ (
+          '?' ~ (
+            (
+              (cf_fetch_query | default({}))
+              | combine(
+                  {
+                    'page': cf_fetch_page,
+                    'per_page': cloudflare_api_page_size
+                  }
+                  if (cf_fetch_kind | default('list')) == 'list'
+                  else {}
+                )
+            ).dictsort
+            | map('join', '=')
+            | join('&')
+          )
+          if (
+            ((cf_fetch_query | default({})) | length > 0)
+            or ((cf_fetch_kind | default('list')) == 'list')
+          )
+          else ''
+        )
+      }}
+
+- name: Request Cloudflare API endpoint
+  ansible.builtin.uri:
+    url: "{{ cf_request_url }}"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+      Accept: "{{ 'text/plain, */*' if (cf_fetch_kind | default('list')) == 'raw_text' else 'application/json' }}"
+    return_content: true
+    status_code: [200, 400, 403, 404, 405, 429, 500, 502, 503]
+    timeout: 90
+  register: cf_page_resp
+  until: cf_page_resp.status != 429
+  retries: "{{ cloudflare_api_retries | int }}"
+  delay: 2
+  failed_when: false
+  no_log: true
+
+- name: Record soft failure for non-success responses
+  when: cf_page_resp.status != 200
+  block:
+    - name: Mark fetch failed
+      ansible.builtin.set_fact:
+        cf_fetch_ok: false
+        cf_fetch_status: "{{ cf_page_resp.status }}"
+        cf_fetch_error: >-
+          {{
+            (
+              cf_page_resp.json.errors
+              | default([{'message': cf_page_resp.msg | default('request failed')}])
+              | map(attribute='message')
+              | list
+              | join('; ')
+            )
+            if (cf_page_resp.json is defined)
+            else (cf_page_resp.msg | default('HTTP ' ~ (cf_page_resp.status | string)))
+          }}
+        cf_fetch_result: "{{ [] if (cf_fetch_kind | default('list')) == 'list' else omit }}"
+
+    - name: Fail hard when endpoint is required
+      ansible.builtin.fail:
+        msg: "Required Cloudflare endpoint failed ({{ cf_fetch_label }}): HTTP {{ cf_page_resp.status }} — {{ cf_fetch_error }}"
+      when: (cf_fetch_required | default(false)) | bool
+
+    - name: Append optional endpoint error to run log
+      ansible.builtin.set_fact:
+        cf_backup_errors: "{{ cf_backup_errors + [{
+            'label': cf_fetch_label,
+            'url': cf_request_url,
+            'status': cf_page_resp.status | int,
+            'error': cf_fetch_error
+          }] }}"
+      when: not ((cf_fetch_required | default(false)) | bool)
+
+- name: Process successful response
+  when: cf_page_resp.status == 200
+  block:
+    - name: Handle raw_text response (e.g. BIND export)
+      when: (cf_fetch_kind | default('list')) == 'raw_text'
+      ansible.builtin.set_fact:
+        cf_fetch_result: "{{ cf_page_resp.content }}"
+        cf_fetch_ok: true
+        cf_fetch_status: 200
+
+    - name: Handle object / raw JSON response
+      when: (cf_fetch_kind | default('list')) in ['object', 'raw']
+      ansible.builtin.set_fact:
+        cf_fetch_result: "{{ cf_page_resp.json.result if (cf_fetch_kind == 'object') else cf_page_resp.json }}"
+        cf_fetch_ok: true
+        cf_fetch_status: 200
+
+    - name: Handle list response with pagination
+      when: (cf_fetch_kind | default('list')) == 'list'
+      block:
+        - name: Capture first page items
+          ansible.builtin.set_fact:
+            cf_fetch_items: "{{ cf_page_resp.json.result | default([]) }}"
+            cf_fetch_pages: "{{ (cf_page_resp.json.result_info.total_pages | default(1)) | int }}"
+            cf_fetch_ok: true
+            cf_fetch_status: 200
+
+        - name: Fetch remaining list pages
+          when: (cf_fetch_pages | int) > 1
+          ansible.builtin.include_tasks: fetch_remaining_pages.yml
+
+        - name: Finalize list result
+          ansible.builtin.set_fact:
+            cf_fetch_result: "{{ cf_fetch_items }}"
+
+- name: Brief pacing between API calls
+  ansible.builtin.command:
+    argv:
+      - sleep
+      - "{{ cloudflare_api_delay }}"
+  when: (cloudflare_api_delay | float) > 0
+  changed_when: false

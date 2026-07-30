@@ -1,0 +1,18 @@
+---
+# Diff two backup runs for audit comparisons.
+#
+# Usage:
+#   export CF_COMPARE_BASELINE=20260729T120000Z
+#   export CF_COMPARE_CANDIDATE=20260730T120000Z
+#   ansible-playbook playbooks/compare.yml
+#
+# Or:
+#   ansible-playbook playbooks/compare.yml \
+#     -e cloudflare_compare_baseline=20260729T120000Z \
+#     -e cloudflare_compare_candidate=latest
+
+- name: Compare Cloudflare backup runs
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: cloudflare_compare

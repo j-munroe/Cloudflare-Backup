@@ -1,0 +1,30 @@
+---
+- name: Load DNS records backup
+  ansible.builtin.slurp:
+    src: "{{ cf_zone_backup_dir }}/dns_records.json"
+  register: cf_dns_slurp
+
+- name: Parse DNS records
+  ansible.builtin.set_fact:
+    cf_dns_records: "{{ cf_dns_slurp.content | b64decode | from_json }}"
+
+- name: Build DNS restore plan (exclude Cloudflare read-only edge cases)
+  ansible.builtin.set_fact:
+    cf_dns_plan: >-
+      {{
+        cf_dns_records
+        | rejectattr('type', 'equalto', 'SOA')
+        | list
+      }}
+
+- name: Show DNS restore plan size
+  ansible.builtin.debug:
+    msg: "DNS restore plan contains {{ cf_dns_plan | length }} records (dry_run={{ cloudflare_restore_dry_run }})."
+
+- name: Upsert each DNS record
+  when: not (cloudflare_restore_dry_run | bool)
+  ansible.builtin.include_tasks: upsert_dns_record.yml
+  loop: "{{ cf_dns_plan }}"
+  loop_control:
+    loop_var: cf_dns_record
+    label: "{{ cf_dns_record.type }} {{ cf_dns_record.name }}"

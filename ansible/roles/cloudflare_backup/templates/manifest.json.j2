@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "run_id": "{{ cloudflare_backup_run_id }}",
+  "captured_at_utc": "{{ cloudflare_backup_run_id }}",
+  "purpose": ["audit", "compare", "restore", "disaster_recovery"],
+  "api_base": "{{ cloudflare_api_base }}",
+  "scope": {
+    "account_id_filter": {{ cloudflare_account_id | to_json }},
+    "zone_id_filter": {{ cf_zone_id_filter | default([]) | to_json }},
+    "accounts": [
+{% for a in cf_accounts %}
+      {"id": {{ a.id | to_json }}, "name": {{ a.name | default('') | to_json }}}{% if not loop.last %},{% endif %}
+
+{% endfor %}
+    ],
+    "zones": [
+{% for z in cf_zones %}
+      {"id": {{ z.id | to_json }}, "name": {{ z.name | to_json }}, "status": {{ z.status | default('') | to_json }}}{% if not loop.last %},{% endif %}
+
+{% endfor %}
+    ]
+  },
+  "counts": {
+    "accounts": {{ cf_accounts | length }},
+    "zones": {{ cf_zones | length }},
+    "artifacts": {{ cf_backup_artifacts | length }},
+    "soft_errors": {{ cf_backup_errors | length }}
+  },
+  "soft_errors": {{ cf_backup_errors | to_json }},
+  "artifacts": [
+{% for art in cf_backup_artifacts %}
+    {
+      "scope": {{ art.scope | to_json }},
+      "name": {{ art.name | to_json }},
+      "kind": {{ art.kind | to_json }},
+      "path": {{ art.path | to_json }}
+    }{% if not loop.last %},{% endif %}
+
+{% endfor %}
+  ],
+  "notes": [
+    "Optional endpoints that return 403/404 are recorded as soft_errors and do not fail the run.",
+    "Use playbooks/compare.yml to diff two backup runs for audit.",
+    "Use playbooks/restore.yml for guided restore of selected resources (DNS by default)."
+  ]
+}

@@ -1,0 +1,290 @@
+---
+cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
+cloudflare_api_base: "https://api.cloudflare.com/client/v4"
+cloudflare_account_id: "{{ lookup('env', 'CLOUDFLARE_ACCOUNT_ID') | default('', true) }}"
+cloudflare_zone_ids: "{{ lookup('env', 'CLOUDFLARE_ZONE_IDS') | default('', true) }}"
+cloudflare_backup_root: "{{ playbook_dir }}/../../backups"
+cloudflare_backup_retain: 30
+cloudflare_api_page_size: 50
+cloudflare_api_retries: 5
+cloudflare_api_delay: 0.2
+cloudflare_fail_on_optional_error: false
+
+# Timestamped run id; override for deterministic tests.
+cloudflare_backup_run_id: "{{ lookup('pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"
+
+# Account-scoped GET endpoints (relative to /accounts/{account_id}/...).
+# kind: list (paginated result array) | object (single result) | raw (full body)
+cloudflare_account_endpoints:
+  - name: account
+    path: ""
+    kind: object
+    required: true
+  - name: members
+    path: "/members"
+    kind: list
+    required: false
+  - name: roles
+    path: "/roles"
+    kind: list
+    required: false
+  - name: rulesets
+    path: "/rulesets"
+    kind: list
+    required: false
+    expand_detail: true
+    detail_path: "/rulesets/{id}"
+  - name: load_balancer_monitors
+    path: "/load_balancers/monitors"
+    kind: list
+    required: false
+  - name: load_balancer_pools
+    path: "/load_balancers/pools"
+    kind: list
+    required: false
+  - name: address_maps
+    path: "/addressing/address_maps"
+    kind: list
+    required: false
+  - name: custom_pages
+    path: "/custom_pages"
+    kind: list
+    required: false
+  - name: workers_scripts
+    path: "/workers/scripts"
+    kind: list
+    required: false
+  - name: workers_routes_account
+    path: "/workers/routes"
+    kind: list
+    required: false
+  - name: dns_firewall
+    path: "/dns_firewall"
+    kind: list
+    required: false
+  - name: access_apps
+    path: "/access/apps"
+    kind: list
+    required: false
+  - name: access_groups
+    path: "/access/groups"
+    kind: list
+    required: false
+  - name: access_policies_summary
+    path: "/access/policies"
+    kind: list
+    required: false
+  - name: access_service_tokens
+    path: "/access/service_tokens"
+    kind: list
+    required: false
+  - name: access_certificates
+    path: "/access/certificates"
+    kind: list
+    required: false
+  - name: access_keys
+    path: "/access/keys"
+    kind: object
+    required: false
+  - name: devices_policies
+    path: "/devices/policy"
+    kind: list
+    required: false
+  - name: gateway_lists
+    path: "/gateway/lists"
+    kind: list
+    required: false
+  - name: gateway_rules
+    path: "/gateway/rules"
+    kind: list
+    required: false
+  - name: gateway_locations
+    path: "/gateway/locations"
+    kind: list
+    required: false
+  - name: notification_policies
+    path: "/alerting/v3/policies"
+    kind: list
+    required: false
+  - name: notification_destinations
+    path: "/alerting/v3/destinations/webhooks"
+    kind: list
+    required: false
+  - name: r2_buckets
+    path: "/r2/buckets"
+    kind: list
+    required: false
+  - name: pages_projects
+    path: "/pages/projects"
+    kind: list
+    required: false
+  - name: tunnels
+    path: "/cfd_tunnel"
+    kind: list
+    required: false
+  - name: email_routing_rules
+    path: "/email/routing/rules"
+    kind: list
+    required: false
+
+# Zone-scoped GET endpoints (relative to /zones/{zone_id}/...).
+cloudflare_zone_endpoints:
+  - name: zone
+    path: ""
+    kind: object
+    required: true
+  - name: settings
+    path: "/settings"
+    kind: list
+    required: true
+  - name: dns_records
+    path: "/dns_records"
+    kind: list
+    required: true
+  - name: dns_records_export
+    path: "/dns_records/export"
+    kind: raw_text
+    required: false
+    filename: "dns_records.bind"
+  - name: dnssec
+    path: "/dnssec"
+    kind: object
+    required: false
+  - name: page_rules
+    path: "/pagerules"
+    kind: list
+    required: false
+  - name: rulesets
+    path: "/rulesets"
+    kind: list
+    required: false
+    expand_detail: true
+    detail_path: "/rulesets/{id}"
+  - name: rulesets_phases
+    path: "/rulesets/phases"
+    kind: list
+    required: false
+  - name: firewall_rules
+    path: "/firewall/rules"
+    kind: list
+    required: false
+  - name: filters
+    path: "/filters"
+    kind: list
+    required: false
+  - name: firewall_access_rules
+    path: "/firewall/access_rules/rules"
+    kind: list
+    required: false
+  - name: rate_limits
+    path: "/rate_limits"
+    kind: list
+    required: false
+  - name: lockdowns
+    path: "/firewall/lockdowns"
+    kind: list
+    required: false
+  - name: ua_rules
+    path: "/firewall/ua_rules"
+    kind: list
+    required: false
+  - name: waf_packages
+    path: "/firewall/waf/packages"
+    kind: list
+    required: false
+  - name: ssl_verification
+    path: "/ssl/verification"
+    kind: list
+    required: false
+  - name: ssl_certificate_packs
+    path: "/ssl/certificate_packs"
+    kind: list
+    required: false
+  - name: custom_certificates
+    path: "/custom_certificates"
+    kind: list
+    required: false
+  - name: custom_hostnames
+    path: "/custom_hostnames"
+    kind: list
+    required: false
+  - name: custom_pages
+    path: "/custom_pages"
+    kind: list
+    required: false
+  - name: origin_tls_client_auth
+    path: "/origin_tls_client_auth"
+    kind: list
+    required: false
+  - name: worker_routes
+    path: "/workers/routes"
+    kind: list
+    required: false
+  - name: load_balancers
+    path: "/load_balancers"
+    kind: list
+    required: false
+  - name: spectrum_apps
+    path: "/spectrum/apps"
+    kind: list
+    required: false
+  - name: argo_tiered_caching
+    path: "/argo/tiered_caching"
+    kind: object
+    required: false
+  - name: argo_smart_routing
+    path: "/argo/smart_routing"
+    kind: object
+    required: false
+  - name: waiting_rooms
+    path: "/waiting_rooms"
+    kind: list
+    required: false
+  - name: cache_reserve
+    path: "/cache/cache_reserve"
+    kind: object
+    required: false
+  - name: early_hints
+    path: "/cache/early_hints"
+    kind: object
+    required: false
+  - name: bot_management
+    path: "/bot_management"
+    kind: object
+    required: false
+  - name: security_level
+    path: "/settings/security_level"
+    kind: object
+    required: false
+  - name: logpush_jobs
+    path: "/logpush/jobs"
+    kind: list
+    required: false
+  - name: email_routing_rules
+    path: "/email/routing/rules"
+    kind: list
+    required: false
+  - name: email_routing_dns
+    path: "/email/routing/dns"
+    kind: object
+    required: false
+  - name: redirects_lists
+    path: "/redirects/lists"
+    kind: list
+    required: false
+  - name: managed_headers
+    path: "/managed_headers"
+    kind: object
+    required: false
+  - name: url_normalization
+    path: "/url_normalization"
+    kind: object
+    required: false
+  - name: zone_hold
+    path: "/hold"
+    kind: object
+    required: false
+  - name: activation_check
+    path: "/activation_check"
+    kind: object
+    required: false

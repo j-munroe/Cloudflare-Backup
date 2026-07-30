@@ -1,0 +1,27 @@
+---
+- name: Validate Cloudflare credentials and prepare backup run
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Discover accounts and zones in scope
+  ansible.builtin.include_tasks: discover.yml
+
+- name: Backup each account configuration
+  ansible.builtin.include_tasks: backup_account.yml
+  loop: "{{ cf_accounts }}"
+  loop_control:
+    loop_var: cf_account
+    label: "{{ cf_account.id }} ({{ cf_account.name | default('unnamed') }})"
+
+- name: Backup each zone configuration
+  ansible.builtin.include_tasks: backup_zone.yml
+  loop: "{{ cf_zones }}"
+  loop_control:
+    loop_var: cf_zone
+    label: "{{ cf_zone.id }} ({{ cf_zone.name }})"
+
+- name: Write backup manifest and checksums
+  ansible.builtin.include_tasks: manifest.yml
+
+- name: Prune old backup runs
+  ansible.builtin.include_tasks: retain.yml
+  when: cloudflare_backup_retain | int > 0
