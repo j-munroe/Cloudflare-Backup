@@ -1,0 +1,204 @@
+# GitLab CI — Cloudflare configuration backup
+#
+# Configure CI/CD variables (Settings → CI/CD → Variables):
+#   CLOUDFLARE_API_TOKEN   (Masked + Protected) — required for backup/restore
+#   CLOUDFLARE_ACCOUNT_ID  (optional)
+#   CLOUDFLARE_ZONE_IDS    (optional, comma-separated)
+#
+# Pipeline control:
+#   - Scheduled pipelines → job `backup` (set schedule in CI/CD → Schedules)
+#   - Web / manual → Run pipeline, or play individual manual jobs
+#   - Merge requests → `validate` only (no Cloudflare API calls)
+#
+# Optional job variables (set when running a pipeline from the UI):
+#   CF_COMPARE_BASELINE, CF_COMPARE_CANDIDATE
+#   CF_RESTORE_ZONE, CF_RESTORE_RUN, CF_RESTORE_CONFIRM
+#   CLOUDFLARE_RESTORE_DRY_RUN (default: "true")
+
+stages:
+  - validate
+  - backup
+  - audit
+  - restore
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  ANSIBLE_CONFIG: ansible/ansible.cfg
+  CLOUDFLARE_RESTORE_DRY_RUN: "true"
+
+default:
+  image: python:3.12-bookworm
+  interruptible: true
+
+# ---------------------------------------------------------------------------
+# Validate — safe for MRs; no Cloudflare credentials required
+# ---------------------------------------------------------------------------
+validate:
+  stage: validate
+  script:
+    - python -m pip install --upgrade pip
+    - pip install "ansible>=9,<12" jmespath deepdiff
+    - ansible-galaxy collection install -r ansible/requirements.yml
+    - make syntax
+    - make check-compare-unit
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+
+# ---------------------------------------------------------------------------
+# Backup — scheduled or manually launched
+# ---------------------------------------------------------------------------
+.backup_base:
+  stage: backup
+  script:
+    - |
+      if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+        echo "CLOUDFLARE_API_TOKEN is not set. Add it under Settings → CI/CD → Variables."
+        exit 1
+      fi
+    - python -m pip install --upgrade pip
+    - pip install "ansible>=9,<12" jmespath deepdiff
+    - ansible-galaxy collection install -r ansible/requirements.yml
+    - make backup
+    - |
+      echo "Backup runs present:"
+      ls -la backups/ || true
+      if [ -L backups/latest ]; then
+        echo "latest -> $(readlink backups/latest)"
+      fi
+  artifacts:
+    name: "cloudflare-backup-$CI_PIPELINE_ID-$CI_JOB_ID"
+    paths:
+      - backups/
+    when: on_success
+    expire_in: 30 days
+    reports:
+      dotenv: backup.env
+  after_script:
+    - |
+      if [ -L backups/latest ]; then
+        echo "CF_BACKUP_RUN_ID=$(readlink backups/latest)" > backup.env
+      else
+        echo "CF_BACKUP_RUN_ID=" > backup.env
+      fi
+
+backup:scheduled:
+  extends: .backup_base
+  resource_group: cloudflare-backup
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  environment:
+    name: cloudflare/backup
+    action: prepare
+
+backup:manual:
+  extends: .backup_base
+  resource_group: cloudflare-backup
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: manual
+      allow_failure: false
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+      when: manual
+      allow_failure: false
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  environment:
+    name: cloudflare/backup
+    action: prepare
+
+# ---------------------------------------------------------------------------
+# Audit — compare two backup runs (needs prior backup artifacts or workspace)
+# ---------------------------------------------------------------------------
+compare:manual:
+  stage: audit
+  needs:
+    - job: backup:manual
+      optional: true
+      artifacts: true
+    - job: backup:scheduled
+      optional: true
+      artifacts: true
+  script:
+    - |
+      if [ -z "${CF_COMPARE_CANDIDATE:-}" ]; then
+        echo "Set CF_COMPARE_CANDIDATE (and optionally CF_COMPARE_BASELINE) as pipeline/job variables."
+        echo "Available under backups/:"
+        ls -la backups/ || true
+        exit 1
+      fi
+    - python -m pip install --upgrade pip
+    - pip install "ansible>=9,<12" jmespath deepdiff
+    - ansible-galaxy collection install -r ansible/requirements.yml
+    - make compare
+  artifacts:
+    name: "cloudflare-compare-$CI_PIPELINE_ID"
+    paths:
+      - backups/_reports/
+    when: on_success
+    expire_in: 30 days
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: manual
+      allow_failure: true
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+      when: manual
+      allow_failure: true
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+
+# ---------------------------------------------------------------------------
+# Restore — dry-run by default; requires explicit confirmation to apply
+# ---------------------------------------------------------------------------
+restore:manual:
+  stage: restore
+  needs:
+    - job: backup:manual
+      optional: true
+      artifacts: true
+    - job: backup:scheduled
+      optional: true
+      artifacts: true
+  script:
+    - |
+      if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+        echo "CLOUDFLARE_API_TOKEN is not set."
+        exit 1
+      fi
+      if [ -z "${CF_RESTORE_ZONE:-}" ]; then
+        echo "Set CF_RESTORE_ZONE (zone name) as a pipeline/job variable."
+        exit 1
+      fi
+    - python -m pip install --upgrade pip
+    - pip install "ansible>=9,<12" jmespath deepdiff
+    - ansible-galaxy collection install -r ansible/requirements.yml
+    - |
+      EXTRA_ARGS=()
+      if [ -n "${CF_RESTORE_RUN:-}" ]; then
+        EXTRA_ARGS+=(-e "cloudflare_restore_run=${CF_RESTORE_RUN}")
+      fi
+      EXTRA_ARGS+=(-e "cloudflare_restore_zone_name=${CF_RESTORE_ZONE}")
+      EXTRA_ARGS+=(-e "cloudflare_restore_dry_run=${CLOUDFLARE_RESTORE_DRY_RUN}")
+      if [ "${CLOUDFLARE_RESTORE_DRY_RUN}" = "false" ] || [ "${CLOUDFLARE_RESTORE_DRY_RUN}" = "False" ]; then
+        EXTRA_ARGS+=(-e "cloudflare_restore_confirm=${CF_RESTORE_CONFIRM:-no}")
+      fi
+      ansible-playbook ansible/playbooks/restore.yml "${EXTRA_ARGS[@]}"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: manual
+      allow_failure: true
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+      when: manual
+      allow_failure: true
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  environment:
+    name: cloudflare/restore
+    action: prepare
