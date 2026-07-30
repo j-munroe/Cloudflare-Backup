@@ -16,9 +16,9 @@ __pycache__/
 *.swp
 .DS_Store
 
-# Backup artifacts (keep directory via .gitkeep)
+# Backup artifacts (keep directory scaffolding)
 backups/*
 !backups/.gitkeep
-!backups/_reports/.gitkeep
+!backups/_reports/
 backups/_reports/*
 !backups/_reports/.gitkeep
