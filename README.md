@@ -61,6 +61,7 @@ DR playbook: [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md).
 
 ```text
 .devcontainer/          # Ansible-ready container
+.gitlab-ci.yml          # GitLab pipeline (schedule + manual backup)
 ansible/
   playbooks/            # backup, compare, restore, list-backups
   roles/
@@ -96,9 +97,21 @@ make syntax
 
 ## CI schedule
 
+### GitHub Actions
+
 `.github/workflows/cloudflare-backup.yml` runs on demand and daily. Configure repository secrets:
 
 - `CLOUDFLARE_API_TOKEN` (required)
 - `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_ZONE_IDS` (optional)
 
 Each run uploads the `backups/` tree as a workflow artifact (30-day retention). For long-term DR, forward that artifact to durable storage.
+
+### GitLab CI
+
+`.gitlab-ci.yml` drives the same Ansible targets from GitLab:
+
+- **`validate`** on merge requests / pushes
+- **`backup:scheduled`** on CI schedules
+- **`backup:manual`**, **`compare:manual`**, **`restore:manual`** as playable jobs
+
+See [docs/GITLAB_CI.md](docs/GITLAB_CI.md) for variables and how to launch pipelines.
